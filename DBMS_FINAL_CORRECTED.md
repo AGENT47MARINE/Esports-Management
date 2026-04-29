@@ -3570,3 +3570,141 @@ same row until Session 1 commits.
 *Session 1 committed first. Row-level locking prevented Session 2 from
 overwriting the score during the transaction, preserving data integrity
 through serialized access.*
+
+**CHAPTER 6**
+
+**FRONT-END AND BACK-END IMPLEMENTATION CODE**
+
+**6.1 System Architecture**
+
+The Esports Tournament Management System is built using a modern, decoupled architecture:
+- **Front-end**: React.js with Vite, using Axios for API communication and CSS for styling.
+- **Back-end**: FastAPI (Python) serving RESTful APIs.
+- **Database**: MySQL, interfaced via SQLAlchemy ORM for object-relational mapping and database migrations.
+
+**6.2 Back-end Implementation (FastAPI)**
+
+The back-end manages the database interactions and exposes API endpoints for the front-end. Below is an excerpt from `main.py` demonstrating the API endpoints for tournament and match management.
+
+```python
+from fastapi import FastAPI, Depends, HTTPException
+from sqlalchemy.orm import Session
+from typing import List
+import models, database
+from database import engine, get_db
+
+# Create database tables
+models.Base.metadata.create_all(bind=engine)
+
+app = FastAPI(title="Esports Tournament Management System")
+
+# Get all tournaments
+@app.get("/tournaments/", response_model=List[dict])
+def get_tournaments(db: Session = Depends(get_db)):
+    tournaments = db.query(models.Tournament).all()
+    return [
+        {
+            "tourn_id": t.tourn_id,
+            "name": t.name,
+            "start_date": t.start_date,
+            "prize_pool": float(t.prize_pool),
+            "game_title": t.game.title if t.game else "N/A"
+        } for t in tournaments
+    ]
+
+# Schedule a new match
+@app.post("/matches/")
+def create_match(match: MatchCreate, db: Session = Depends(get_db)):
+    db_match = models.Match(
+        match_date=match.match_date,
+        round_name=match.round_name,
+        tourn_id=match.tourn_id
+    )
+    db.add(db_match)
+    db.commit()
+    db.refresh(db_match)
+    
+    for team_id in match.team_ids:
+        mt = models.MatchTeam(match_id=db_match.match_id, team_id=team_id)
+        db.add(mt)
+    db.commit()
+    return db_match
+```
+
+**6.3 Front-end Implementation (React)**
+
+The front-end is designed as a single-page application (SPA) providing an interactive dashboard, tournament brackets, and match history. Below is the main `App.jsx` showing the state management and data fetching.
+
+```javascript
+import React, { useState, useEffect } from 'react';
+import axios from 'axios';
+import Navbar from './components/Navbar';
+import Dashboard from './components/Dashboard';
+
+const API_BASE = 'http://127.0.0.1:8000';
+
+const App = () => {
+  const [view, setView] = useState('dashboard');
+  const [tournaments, setTournaments] = useState([]);
+  const [teams, setTeams] = useState([]);
+  const [matches, setMatches] = useState([]);
+  
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  const fetchData = async () => {
+    try {
+      const [tRes, tmRes, mRes] = await Promise.all([
+        axios.get(`${API_BASE}/tournaments/`),
+        axios.get(`${API_BASE}/teams/`),
+        axios.get(`${API_BASE}/matches/`)
+      ]);
+      setTournaments(tRes.data);
+      setTeams(tmRes.data);
+      setMatches(mRes.data);
+    } catch (err) {
+      console.error("Error fetching data:", err);
+    }
+  };
+
+  return (
+    <div className="container app-layout">
+      <Navbar view={view} setView={setView} />
+      <main>
+        {view === 'dashboard' && (
+          <Dashboard tournaments={tournaments} teams={teams} />
+        )}
+      </main>
+    </div>
+  );
+};
+
+export default App;
+```
+
+**CHAPTER 7**
+
+**RESULTS AND DISCUSSIONS**
+
+**7.1 Results**
+
+The Esports Tournament Management System has been successfully developed and tested. The database robustly handles the storage and retrieval of games, tournaments, teams, players, and matches.
+
+- The structured entity-relationship model and relational schema accurately represent the real-world esports domain.
+- The use of normalization up to the 5th Normal Form (5NF) has eliminated data redundancy and update anomalies.
+- Transactional processing guarantees data consistency, preventing partial match updates or invalid player transfers using ACID properties and row-level locking.
+- The interactive front-end provides an intuitive interface for tournament administrators to schedule matches, maintain player rosters, and finalize prize distributions efficiently.
+
+**7.2 Discussions**
+
+Building this system highlighted the importance of a well-designed database schema in managing complex interrelated data, such as tournament brackets and player performance statistics. The implementation of concurrency control is particularly vital in this context, as multiple administrators may update live match scores simultaneously. 
+
+Future enhancements could include:
+1. **Real-time Updates:** Integrating WebSockets to push live match score updates to users.
+2. **Advanced Analytics:** Generating deeper insights into player and team performances using complex aggregations.
+3. **Authentication:** Implementing role-based access control (RBAC) securely for Admin, Team Manager, and Player roles using JWT.
+
+**7.3 Conclusion**
+
+The project successfully achieved its objective of centralizing esports event management. The robust database foundation combined with a modern web interface solves the inefficiencies of manual tracking, providing a scalable platform ready for organizing competitive gaming events.

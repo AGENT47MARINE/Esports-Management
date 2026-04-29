@@ -1,6 +1,9 @@
 from sqlalchemy import Column, Integer, String, ForeignKey, Date, Time, Numeric, Boolean
 from sqlalchemy.orm import relationship
-from .database import Base
+try:
+    from .database import Base
+except ImportError:
+    from database import Base
 
 class Game(Base):
     __tablename__ = "game"
@@ -105,3 +108,9 @@ class TournamentStats(Base):
     
     tournament = relationship("Tournament", back_populates="stats")
     team = relationship("Team", back_populates="tournament_stats")
+
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String(50), unique=True, index=True, nullable=False)
+    password = Column(String(255), nullable=False)

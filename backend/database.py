@@ -3,11 +3,15 @@ from sqlalchemy.orm import declarative_base
 from sqlalchemy.orm import sessionmaker
 import os
 
-# SQLite database connection
-SQLALCHEMY_DATABASE_URL = "sqlite:///./esports.db"
+# MySQL database connection (Local)
+# Format: mysql+pymysql://user:password@localhost/dbname
+SQLALCHEMY_DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    "mysql+pymysql://root:kaushik1@localhost/esports_db",
+)
 
 engine = create_engine(
-    SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False}
+    SQLALCHEMY_DATABASE_URL
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

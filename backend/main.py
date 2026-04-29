@@ -2,11 +2,18 @@ from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List
 from datetime import date
-from . import models, database
-from .database import engine, get_db
+import hashlib
+import hmac
+import os
+try:
+    from . import models, database
+    from .database import engine, get_db
+except ImportError:
+    import models, database
+    from database import engine, get_db
 from fastapi.middleware.cors import CORSMiddleware
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import List, Optional
 
 class TeamScoreUpdate(BaseModel):
@@ -52,8 +59,58 @@ class PlayerCreate(BaseModel):
     role: str
     team_id: int
 
+class FinalizeRankEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    team_id: int = Field(gt=0)
+    rank: int = Field(gt=0)
+    percentage: float = Field(gt=0, le=1)
+
 class TournamentFinalize(BaseModel):
-    ranks: List[dict] # [{"team_id": 1, "rank": 1, "percentage": 0.5}, ...]
+    model_config = ConfigDict(extra="forbid")
+    ranks: List[FinalizeRankEntry]
+
+    @model_validator(mode="after")
+    def validate_ranks(self):
+        if not self.ranks:
+            raise ValueError("At least one rank entry is required")
+
+        total_percentage = sum(entry.percentage for entry in self.ranks)
+        if abs(total_percentage - 1.0) > 1e-6:
+            raise ValueError("Rank percentages must sum to 1.0")
+
+        ranks = [entry.rank for entry in self.ranks]
+        if len(ranks) != len(set(ranks)):
+            raise ValueError("Duplicate ranks are not allowed")
+
+        team_ids = [entry.team_id for entry in self.ranks]
+        if len(team_ids) != len(set(team_ids)):
+            raise ValueError("Duplicate team_id entries are not allowed")
+
+        return self
+
+class UserCreate(BaseModel):
+    username: str
+    password: str
+
+class UserLogin(BaseModel):
+    username: str
+    password: str
+
+def hash_password(password: str) -> str:
+    salt = os.urandom(16)
+    pwd_hash = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 100000)
+    return f"{salt.hex()}:{pwd_hash.hex()}"
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        salt_hex, hash_hex = stored.split(":", 1)
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(hash_hex)
+    except ValueError:
+        return False
+
+    calculated = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 100000)
+    return hmac.compare_digest(calculated, expected)
 
 # Create database tables
 models.Base.metadata.create_all(bind=engine)
@@ -63,7 +120,11 @@ app = FastAPI(title="Esports Tournament Management System")
 # Enable CORS for frontend
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -72,6 +133,36 @@ app.add_middleware(
 @app.get("/")
 def read_root():
     return {"message": "Welcome to the Esports Tournament Management System API"}
+
+# --- AUTH ---
+@app.post("/register/")
+def register(user: UserCreate, db: Session = Depends(get_db)):
+    # Check if user exists
+    existing_user = db.query(models.User).filter(models.User.username == user.username).first()
+    if existing_user:
+        raise HTTPException(status_code=400, detail="Username already registered")
+    
+    db_user = models.User(username=user.username, password=hash_password(user.password))
+    db.add(db_user)
+    db.commit()
+    db.refresh(db_user)
+    return {"message": "User created successfully"}
+
+@app.post("/login/")
+def login(user: UserLogin, db: Session = Depends(get_db)):
+    db_user = db.query(models.User).filter(models.User.username == user.username).first()
+    if not db_user:
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+    password_ok = verify_password(user.password, db_user.password)
+    if not password_ok and db_user.password == user.password:
+        # Backward-compatible migration path for legacy plaintext rows.
+        db_user.password = hash_password(user.password)
+        db.commit()
+        password_ok = True
+    if not password_ok:
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+    
+    return {"message": "Login successful", "username": db_user.username}
 
 # --- GAMES ---
 @app.get("/games/", response_model=List[dict])
@@ -123,6 +214,18 @@ def create_team(team: TeamCreate, db: Session = Depends(get_db)):
     db.refresh(db_team)
     return db_team
 
+@app.get("/teams/{team_id}/players")
+def get_team_players(team_id: int, db: Session = Depends(get_db)):
+    players = db.query(models.Player).filter(models.Player.team_id == team_id).all()
+    return [
+        {
+            "player_id": p.player_id,
+            "gamer_tag": p.gamer_tag,
+            "name": p.name,
+            "role": p.role
+        } for p in players
+    ]
+
 # --- PLAYERS ---
 @app.get("/players/", response_model=List[dict])
 def get_players(db: Session = Depends(get_db)):
@@ -169,6 +272,19 @@ def get_matches(db: Session = Depends(get_db)):
 
 @app.post("/matches/")
 def create_match(match: MatchCreate, db: Session = Depends(get_db)):
+    if len(match.team_ids) != 2:
+        raise HTTPException(status_code=400, detail="Exactly two teams are required per match")
+    if len(set(match.team_ids)) != 2:
+        raise HTTPException(status_code=400, detail="A team cannot play against itself")
+
+    tournament = db.query(models.Tournament).filter(models.Tournament.tourn_id == match.tourn_id).first()
+    if not tournament:
+        raise HTTPException(status_code=404, detail="Tournament not found")
+
+    teams = db.query(models.Team).filter(models.Team.team_id.in_(match.team_ids)).all()
+    if len(teams) != 2:
+        raise HTTPException(status_code=404, detail="One or more teams not found")
+
     db_match = models.Match(
         match_date=match.match_date,
         round_name=match.round_name,
@@ -216,7 +332,8 @@ def update_match_score(match_id: int, data: MatchScoreUpdate, db: Session = Depe
         ps.assists = player_data.assists
         ps.damage = player_data.damage
         ps.headshots = player_data.headshots
-        ps.mvp_count = (ps.mvp_count or 0) + (1 if player_data.mvp else 0)
+        # Overwrite for this match submission instead of accumulating on every edit.
+        ps.mvp_count = 1 if player_data.mvp else 0
 
     db.commit()
     return {"message": "Match scores and player stats updated successfully"}
@@ -266,19 +383,23 @@ def finalize_tournament(tourn_id: int, data: TournamentFinalize, db: Session = D
     
     distribution = []
     for entry in data.ranks:
+        team = db.query(models.Team).filter(models.Team.team_id == entry.team_id).first()
+        if not team:
+            raise HTTPException(status_code=404, detail=f"Team not found: {entry.team_id}")
+
         stats = db.query(models.TournamentStats).filter(
             models.TournamentStats.tourn_id == tourn_id,
-            models.TournamentStats.team_id == entry['team_id']
+            models.TournamentStats.team_id == entry.team_id
         ).first()
         if not stats:
-            stats = models.TournamentStats(tourn_id=tourn_id, team_id=entry['team_id'])
+            stats = models.TournamentStats(tourn_id=tourn_id, team_id=entry.team_id)
             db.add(stats)
         
-        stats.rank = entry['rank']
-        winnings = float(tournament.prize_pool) * entry['percentage']
+        stats.rank = entry.rank
+        winnings = float(tournament.prize_pool) * float(entry.percentage)
         distribution.append({
-            "team": db.query(models.Team).filter(models.Team.team_id == entry['team_id']).first().name,
-            "rank": entry['rank'],
+            "team": team.name,
+            "rank": entry.rank,
             "winnings": winnings
         })
     
@@ -295,7 +416,7 @@ def get_top_players(db: Session = Depends(get_db)):
         models.Player.role,
         models.Team.name.label("team_name"),
         func.sum(models.PlayerStats.kills).label("total_kills"),
-        func.avg(models.PlayerStats.kills / func.max(models.PlayerStats.deaths, 1)).label("kd")
+        func.avg(models.PlayerStats.kills / func.greatest(models.PlayerStats.deaths, 1)).label("kd")
     ).join(models.PlayerStats).join(models.Team).group_by(models.Player.player_id).order_by(func.sum(models.PlayerStats.kills).desc()).limit(5).all()
     
     return [

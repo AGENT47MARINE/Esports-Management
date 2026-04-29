@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, Trophy, Calendar, DollarSign, Gamepad2, Plus } from 'lucide-react';
+import { motion } from 'framer-motion';
 
 const TournamentForm = ({ games, setView, onSubmit }) => {
   const [formData, setFormData] = useState({
@@ -16,29 +17,36 @@ const TournamentForm = ({ games, setView, onSubmit }) => {
   };
 
   return (
-    <div className="animate-in">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '20px', marginBottom: '3rem' }}>
-        <button onClick={() => setView('tournaments')} className="secondary" style={{ padding: '8px' }}>
+    <motion.div 
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.4 }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: '20px', marginBottom: '4rem' }}>
+        <button onClick={() => setView('tournaments')} className="secondary" style={{ padding: '10px' }}>
           <ArrowLeft size={20} />
         </button>
-        <h2 style={{ fontSize: '2rem' }}>Create Tournament</h2>
+        <div>
+          <div className="hero-subtitle" style={{ fontSize: '0.8rem', marginBottom: '5px' }}>Tournament Manifest</div>
+          <h2 style={{ fontSize: '2.5rem', letterSpacing: '0.1em' }}>New Operation</h2>
+        </div>
       </div>
 
-      <div className="glass-card" style={{ maxWidth: '640px', margin: '0 auto' }}>
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-          <div className="form-group">
-            <label>Tournament Name</label>
+      <div className="glass-card cyber-box" style={{ maxWidth: '720px', margin: '0 auto', padding: '3rem' }}>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '2.5rem' }}>
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label><Trophy size={14} style={{ marginRight: '8px' }} /> Operation Name</label>
             <input 
               required
-              placeholder="e.g. Champions Tour 2024"
+              placeholder="e.g. CHAMPIONS TOUR 2024"
               value={formData.name}
               onChange={(e) => setFormData({...formData, name: e.target.value})}
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
-            <div className="form-group">
-              <label>Start Date</label>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem' }}>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label><Calendar size={14} style={{ marginRight: '8px' }} /> Commencement Date</label>
               <input 
                 required
                 type="date"
@@ -46,8 +54,8 @@ const TournamentForm = ({ games, setView, onSubmit }) => {
                 onChange={(e) => setFormData({...formData, start_date: e.target.value})}
               />
             </div>
-            <div className="form-group">
-              <label>End Date</label>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label><Calendar size={14} style={{ marginRight: '8px' }} /> Termination Date</label>
               <input 
                 type="date"
                 value={formData.end_date}
@@ -56,9 +64,9 @@ const TournamentForm = ({ games, setView, onSubmit }) => {
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
-            <div className="form-group">
-              <label>Prize Pool ($)</label>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem' }}>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label><DollarSign size={14} style={{ marginRight: '8px' }} /> Bounty Pool (USD)</label>
               <input 
                 required
                 type="number"
@@ -66,24 +74,37 @@ const TournamentForm = ({ games, setView, onSubmit }) => {
                 onChange={(e) => setFormData({...formData, prize_pool: parseFloat(e.target.value)})}
               />
             </div>
-            <div className="form-group">
-              <label>Game</label>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label><Gamepad2 size={14} style={{ marginRight: '8px' }} /> Discipline (Game)</label>
               <select 
                 required
                 value={formData.game_id}
                 onChange={(e) => setFormData({...formData, game_id: parseInt(e.target.value)})}
               >
+                <option value="">SELECT DISCIPLINE</option>
                 {games.map(g => <option key={g.game_id} value={g.game_id}>{g.title}</option>)}
               </select>
             </div>
           </div>
 
-          <button type="submit" style={{ marginTop: '1rem', padding: '1rem' }}>
-            Create Tournament
+          <button 
+            type="submit" 
+            style={{ 
+              marginTop: '1.5rem', 
+              padding: '1.5rem', 
+              background: 'var(--primary)', 
+              color: 'var(--bg)', 
+              fontWeight: '900',
+              fontSize: '1rem',
+              letterSpacing: '0.2em'
+            }}
+          >
+            <Plus size={20} style={{ marginRight: '10px' }} />
+            INITIALIZE OPERATION
           </button>
         </form>
       </div>
-    </div>
+    </motion.div>
   );
 };
 

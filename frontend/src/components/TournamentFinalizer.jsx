@@ -1,4 +1,4 @@
-import React from 'react';
+
 import { ArrowLeft } from 'lucide-react';
 
 const TournamentFinalizer = ({ finalizingTourn, setFinalizingTourn, teams, setView, handleFinalize }) => {

@@ -1,6 +1,6 @@
 from sqlalchemy.orm import Session
-from .database import SessionLocal, engine
-from . import models
+from database import SessionLocal, engine
+import models
 from datetime import date, time
 
 def seed_db():
@@ -19,6 +19,11 @@ def seed_db():
     g1 = models.Game(game_id=1, title="Valorant", genre="FPS", publisher="Riot Games")
     g2 = models.Game(game_id=2, title="League of Legends", genre="MOBA", publisher="Riot Games")
     db.add_all([g1, g2])
+    db.commit()
+
+    # 1.5 Users (for login)
+    admin = models.User(username="admin", password="password")
+    db.add(admin)
     db.commit()
 
     # 2. Tournaments

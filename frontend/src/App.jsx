@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import axios from 'axios';
 import Navbar from './components/Navbar';
 import Dashboard from './components/Dashboard';
@@ -13,10 +13,12 @@ import TournamentForm from './components/TournamentForm';
 import MatchForm from './components/MatchForm';
 import TeamForm from './components/TeamForm';
 import StatsOverview from './components/StatsOverview';
+import LoginForm from './components/LoginForm';
 
 const API_BASE = 'http://127.0.0.1:8000';
 
 const App = () => {
+  const [authUser, setAuthUser] = useState(null);
   const [view, setView] = useState('dashboard');
   const [tournaments, setTournaments] = useState([]);
   const [teams, setTeams] = useState([]);
@@ -33,11 +35,7 @@ const App = () => {
   const [finalizingTourn, setFinalizingTourn] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  const fetchData = async () => {
+  async function fetchData() {
     try {
       const [tRes, tmRes, mRes, pRes, gRes, apRes, tsRes] = await Promise.all([
         axios.get(`${API_BASE}/tournaments/`),
@@ -60,7 +58,15 @@ const App = () => {
       console.error("Error fetching data:", err);
       setLoading(false);
     }
-  };
+  }
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchData();
+    }, 0);
+
+    return () => clearTimeout(timer);
+  }, []);
 
   const manageRoster = async (team) => {
     try {
@@ -198,6 +204,14 @@ const App = () => {
   };
 
   if (loading) return <div className="container hero"><h1>Loading ESPORTS...</h1></div>;
+
+  if (!authUser) {
+    return (
+      <div className="container app-layout" style={{ justifyContent: 'center', alignItems: 'center', display: 'flex', minHeight: '100vh' }}>
+        <LoginForm setAuthUser={setAuthUser} />
+      </div>
+    );
+  }
 
   return (
     <div className="container app-layout">
